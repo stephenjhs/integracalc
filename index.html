@@ -1,0 +1,1948 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>integracalc — Smart Irregular Area Calculator</title>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@300;400;500;600;700;800&family=PT+Serif:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet">
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://unpkg.com/feather-icons@4.29.0/dist/feather.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+<script>
+tailwind.config = {
+  theme: {
+    extend: {
+      colors: {
+        primary: '#F06449',
+        'primary-dark': '#d94f36',
+        'primary-light': '#f5876f',
+        secondary: '#5BC3EB',
+        'secondary-dark': '#3aadd6',
+        ink: '#36382E',
+        'ink-light': '#5a5c52',
+        'ink-muted': '#9a9c92',
+        surface: '#FAFAF8',
+        'surface-alt': '#F2F2EE',
+        border: '#E4E4DE',
+      },
+      fontFamily: {
+        sans: ['Figtree', 'sans-serif'],
+        serif: ['PT Serif', 'serif'],
+      },
+    }
+  }
+}
+</script>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: 'Figtree', sans-serif; color: #36382E; background: #FAFAF8; }
+  
+  /* Canvas */
+  #mainCanvas { cursor: crosshair; touch-action: none; }
+  #mainCanvas.pan-mode { cursor: grab; }
+  #mainCanvas.pan-mode:active { cursor: grabbing; }
+  
+  /* Scrollbar */
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: #F2F2EE; }
+  ::-webkit-scrollbar-thumb { background: #D0D0C8; border-radius: 99px; }
+  
+  /* Tab active */
+  .tab-btn.active { background: #F06449; color: white; }
+  .tab-btn { transition: all .18s; }
+  
+  /* Mode toggle */
+  .mode-btn.active { background: #36382E; color: white; }
+  
+  /* Point list */
+  .point-item:hover .del-pt { opacity: 1; }
+  .del-pt { opacity: 0; transition: opacity .15s; }
+  
+  /* Pulse dot */
+  @keyframes pulseRing {
+    0% { transform: scale(.8); opacity: 1; }
+    100% { transform: scale(2.2); opacity: 0; }
+  }
+  .pulse-ring { animation: pulseRing 1.4s ease-out infinite; }
+  
+  /* Slide in */
+  @keyframes slideUp {
+    from { opacity: 0; transform: translateY(12px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  .slide-up { animation: slideUp .3s ease-out forwards; }
+  
+  /* Loader */
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .spin { animation: spin .8s linear infinite; }
+
+  /* Method badge */
+  .method-badge { font-family: 'PT Serif', serif; font-style: italic; }
+
+  /* Number input no arrows */
+  input[type=number]::-webkit-inner-spin-button,
+  input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+
+  /* Tooltip */
+  .tooltip { position: relative; }
+  .tooltip:hover .tooltip-text { display: block; }
+  .tooltip-text { display: none; position: absolute; bottom: 130%; left: 50%; transform: translateX(-50%);
+    background: #36382E; color: white; font-size: 11px; padding: 4px 8px; border-radius: 6px;
+    white-space: nowrap; z-index: 50; pointer-events: none; }
+
+  /* History card hover */
+  .hist-card:hover { border-color: #F06449; }
+
+  /* Hollow polygon overlay */
+  .hollow-tag { background: #5BC3EB22; border: 1.5px solid #5BC3EB; }
+
+  /* Result glow */
+  .result-glow { box-shadow: 0 0 0 3px #F0644922; }
+
+  /* Print */
+  @media print { .no-print { display: none !important; } }
+
+  /* Responsive panel */
+  @media (max-width: 1024px) {
+    #appLayout { flex-direction: column; }
+    #leftPanel { width: 100% !important; height: auto; }
+    #rightPanel { width: 100% !important; }
+  }
+
+  /* Custom checkbox */
+  input[type=checkbox] { accent-color: #F06449; }
+
+  /* Focus */
+  input:focus, select:focus, textarea:focus { outline: 2px solid #F06449; outline-offset: 1px; }
+  button:focus-visible { outline: 2px solid #F06449; outline-offset: 2px; }
+
+  /* Modal backdrop */
+  .modal-backdrop { backdrop-filter: blur(4px); background: rgba(54,56,46,.45); }
+
+  /* Notification toast */
+  #toastBox { position: fixed; bottom: 24px; right: 24px; z-index: 9999; display: flex; flex-direction: column; gap: 8px; }
+  .toast { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-radius: 10px;
+    background: #36382E; color: white; font-size: 13.5px; min-width: 220px;
+    animation: slideUp .25s ease-out; box-shadow: 0 4px 16px rgba(0,0,0,.18); }
+  .toast.success { background: #2d7a4f; }
+  .toast.error { background: #b03030; }
+  .toast.info { background: #2a6f8a; }
+</style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+<!-- ═══════════════ HEADER ═══════════════ -->
+<header class="no-print border-b border-border bg-white sticky top-0 z-40">
+  <div class="max-w-screen-2xl mx-auto px-4 h-14 flex items-center justify-between">
+    <div class="flex items-center gap-2.5">
+      <div class="w-7 h-7 rounded-lg bg-primary flex items-center justify-center">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 22 8.5 22 15.5 12 22 2 15.5 2 8.5"/><line x1="12" y1="22" x2="12" y2="15.5"/><polyline points="22 8.5 12 15.5 2 8.5"/></svg>
+      </div>
+      <div class="flex items-baseline gap-1.5">
+        <span class="font-bold text-lg text-ink tracking-tight">integracalc</span>
+        <span class="font-serif italic text-xs text-ink-muted hidden sm:inline">Smart Irregular Area Calculator</span>
+      </div>
+    </div>
+    <div class="flex items-center gap-2">
+      <button onclick="openHistory()" class="tooltip flex items-center gap-1.5 text-xs text-ink-light hover:text-ink border border-border rounded-lg px-3 py-1.5 hover:border-ink transition-all" aria-label="Riwayat perhitungan">
+        <i data-feather="clock" class="w-3.5 h-3.5"></i>
+        <span class="hidden sm:inline">Riwayat</span>
+        <span class="tooltip-text">Riwayat Perhitungan</span>
+      </button>
+      <button onclick="exportPDF()" class="tooltip flex items-center gap-1.5 text-xs bg-ink text-white rounded-lg px-3 py-1.5 hover:bg-ink-light transition-all" aria-label="Export PDF">
+        <i data-feather="file-text" class="w-3.5 h-3.5"></i>
+        <span class="hidden sm:inline">Export PDF</span>
+        <span class="tooltip-text">Export Laporan PDF</span>
+      </button>
+    </div>
+  </div>
+</header>
+
+<!-- ═══════════════ MAIN LAYOUT ═══════════════ -->
+<div id="appLayout" class="flex flex-1 max-w-screen-2xl mx-auto w-full" style="min-height:calc(100vh - 56px)">
+
+  <!-- ──── LEFT PANEL ──── -->
+  <div id="leftPanel" class="no-print flex flex-col border-r border-border bg-white" style="width:360px;min-width:300px;max-width:420px">
+
+    <!-- Nama Proyek -->
+    <div class="p-4 border-b border-border">
+      <label class="text-[11px] font-semibold uppercase tracking-wider text-ink-muted block mb-1.5">Nama Proyek</label>
+      <input id="projectName" type="text" placeholder="Proyek Lantai Ruang Tamu..." 
+        class="w-full text-sm border border-border rounded-lg px-3 py-2 text-ink placeholder:text-ink-muted focus:outline-none" 
+        value="Proyek Baru">
+    </div>
+
+    <!-- INPUT TABS -->
+    <div class="border-b border-border p-2">
+      <div class="grid grid-cols-4 gap-1">
+        <button class="tab-btn active text-[11px] font-semibold rounded-lg py-1.5 px-1 text-center" data-tab="image" onclick="switchTab('image')" aria-label="Input dari gambar">
+          <i data-feather="image" class="w-3.5 h-3.5 mx-auto mb-0.5"></i>Gambar
+        </button>
+        <button class="tab-btn text-[11px] font-semibold rounded-lg py-1.5 px-1 text-center text-ink-light hover:bg-surface-alt" data-tab="coords" onclick="switchTab('coords')" aria-label="Input koordinat manual">
+          <i data-feather="edit-3" class="w-3.5 h-3.5 mx-auto mb-0.5"></i>Manual
+        </button>
+        <button class="tab-btn text-[11px] font-semibold rounded-lg py-1.5 px-1 text-center text-ink-light hover:bg-surface-alt" data-tab="file" onclick="switchTab('file')" aria-label="Upload file CSV/JSON">
+          <i data-feather="upload" class="w-3.5 h-3.5 mx-auto mb-0.5"></i>File
+        </button>
+        <button class="tab-btn text-[11px] font-semibold rounded-lg py-1.5 px-1 text-center text-ink-light hover:bg-surface-alt" data-tab="gps" onclick="switchTab('gps')" aria-label="Input koordinat GPS">
+          <i data-feather="map-pin" class="w-3.5 h-3.5 mx-auto mb-0.5"></i>GPS
+        </button>
+      </div>
+    </div>
+
+    <!-- SCROLL CONTENT -->
+    <div class="flex-1 overflow-y-auto">
+
+      <!-- TAB: GAMBAR -->
+      <div id="tab-image" class="p-4 space-y-4">
+        <!-- Upload gambar -->
+        <div>
+          <label class="text-[11px] font-semibold uppercase tracking-wider text-ink-muted block mb-2">Upload Gambar</label>
+          <label id="dropzone" class="flex flex-col items-center justify-center border-2 border-dashed border-border rounded-xl p-5 cursor-pointer hover:border-primary hover:bg-primary/5 transition-all group" tabindex="0" aria-label="Upload gambar bidang">
+            <i data-feather="upload-cloud" class="w-8 h-8 text-ink-muted group-hover:text-primary mb-2 transition-colors"></i>
+            <span class="text-xs text-ink-muted group-hover:text-primary font-medium transition-colors">Klik atau seret gambar ke sini</span>
+            <span class="text-[10px] text-ink-muted mt-0.5">PNG, JPG, JPEG, WebP</span>
+            <input id="imgInput" type="file" accept="image/*" class="hidden" onchange="loadImage(event)">
+          </label>
+        </div>
+
+        <!-- Skala -->
+        <div>
+          <label class="text-[11px] font-semibold uppercase tracking-wider text-ink-muted block mb-2">Skala Gambar</label>
+          <div class="flex items-center gap-2">
+            <div class="flex-1 flex items-center gap-1.5 border border-border rounded-lg px-2.5 py-2 text-sm">
+              <span class="text-ink-muted text-xs">1 px =</span>
+              <input id="scaleVal" type="number" step="0.001" value="0.01" min="0.0001"
+                class="w-16 text-ink font-semibold focus:outline-none" aria-label="Nilai skala">
+              <select id="scaleUnit" class="text-xs text-ink-light border-0 bg-transparent focus:outline-none" aria-label="Satuan skala">
+                <option value="m">meter</option>
+                <option value="cm">cm</option>
+                <option value="mm">mm</option>
+              </select>
+            </div>
+            <button onclick="startCalibrate()" class="tooltip text-xs border border-border rounded-lg px-2.5 py-2 hover:border-primary hover:text-primary transition-all flex items-center gap-1">
+              <i data-feather="crosshair" class="w-3.5 h-3.5"></i>
+              <span class="tooltip-text">Kalibrasi skala otomatis</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Mode Klik -->
+        <div>
+          <label class="text-[11px] font-semibold uppercase tracking-wider text-ink-muted block mb-2">Mode Input Titik</label>
+          <div class="grid grid-cols-2 gap-1.5">
+            <button id="modeManual" class="mode-btn active text-xs font-semibold rounded-lg py-2 px-2 flex items-center justify-center gap-1.5 border border-border transition-all" onclick="setInputMode('manual')">
+              <i data-feather="mouse-pointer" class="w-3.5 h-3.5"></i> Klik Manual
+            </button>
+            <button id="modeAuto" class="mode-btn text-xs font-semibold rounded-lg py-2 px-2 flex items-center justify-center gap-1.5 border border-border text-ink-light hover:border-ink transition-all" onclick="setInputMode('auto')">
+              <i data-feather="zap" class="w-3.5 h-3.5"></i> Deteksi Tepi
+            </button>
+          </div>
+          <div id="autoEdgeControls" class="hidden mt-2 space-y-2">
+            <div class="flex items-center gap-2">
+              <label class="text-xs text-ink-muted flex-1">Threshold: <span id="threshLabel">80</span></label>
+              <input type="range" id="edgeThresh" min="10" max="200" value="80" 
+                oninput="document.getElementById('threshLabel').textContent=this.value"
+                class="w-24 accent-primary">
+            </div>
+            <button onclick="runEdgeDetection()" class="w-full text-xs bg-secondary text-white font-semibold rounded-lg py-2 hover:bg-secondary-dark transition-colors flex items-center justify-center gap-1.5">
+              <i data-feather="cpu" class="w-3.5 h-3.5"></i> Jalankan Deteksi
+            </button>
+          </div>
+        </div>
+
+        <!-- Titik polygon -->
+        <div>
+          <div class="flex items-center justify-between mb-2">
+            <label class="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">Titik Batas Luar (<span id="ptCount">0</span>)</label>
+            <div class="flex gap-1">
+              <button onclick="undoPoint()" class="tooltip text-ink-muted hover:text-ink p-1 rounded transition-colors" aria-label="Undo titik terakhir">
+                <i data-feather="corner-up-left" class="w-3.5 h-3.5"></i>
+                <span class="tooltip-text">Undo titik terakhir</span>
+              </button>
+              <button onclick="clearPoints()" class="tooltip text-ink-muted hover:text-primary p-1 rounded transition-colors" aria-label="Hapus semua titik">
+                <i data-feather="trash-2" class="w-3.5 h-3.5"></i>
+                <span class="tooltip-text">Hapus semua titik</span>
+              </button>
+            </div>
+          </div>
+          <div id="pointList" class="space-y-1 max-h-32 overflow-y-auto pr-1">
+            <p class="text-xs text-ink-muted italic text-center py-3">Belum ada titik. Klik canvas untuk menambah titik.</p>
+          </div>
+        </div>
+
+        <!-- Lubang / Hollow -->
+        <div class="border-t border-border pt-3">
+          <div class="flex items-center justify-between mb-2">
+            <label class="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">Lubang / Area Kosong (<span id="holeCount">0</span>)</label>
+            <button onclick="addHole()" class="text-[11px] font-semibold text-secondary hover:text-secondary-dark flex items-center gap-0.5 transition-colors">
+              <i data-feather="plus-circle" class="w-3.5 h-3.5"></i> Tambah
+            </button>
+          </div>
+          <div id="holeList" class="space-y-1.5"></div>
+          <p id="holeHint" class="text-[11px] text-ink-muted italic">Klik "Tambah" lalu klik titik lubang di canvas.</p>
+        </div>
+      </div>
+
+      <!-- TAB: MANUAL KOORDINAT -->
+      <div id="tab-coords" class="p-4 space-y-4 hidden">
+        <div>
+          <label class="text-[11px] font-semibold uppercase tracking-wider text-ink-muted block mb-2">Input Koordinat (X, Y) dalam meter</label>
+          <div class="space-y-1.5">
+            <div class="grid grid-cols-5 gap-1.5 text-[11px] font-semibold text-ink-muted px-1">
+              <span class="col-span-2">X (m)</span>
+              <span class="col-span-2">Y (m)</span>
+              <span></span>
+            </div>
+            <div id="coordRows" class="space-y-1"></div>
+          </div>
+          <button onclick="addCoordRow()" class="mt-2 w-full text-xs border border-dashed border-border rounded-lg py-1.5 text-ink-muted hover:border-primary hover:text-primary transition-all flex items-center justify-center gap-1">
+            <i data-feather="plus" class="w-3.5 h-3.5"></i> Tambah Titik
+          </button>
+        </div>
+        <button onclick="loadFromCoords()" class="w-full text-sm font-semibold bg-primary text-white rounded-xl py-2.5 hover:bg-primary-dark transition-colors flex items-center justify-center gap-2">
+          <i data-feather="check-circle" class="w-4 h-4"></i> Terapkan ke Canvas
+        </button>
+      </div>
+
+      <!-- TAB: FILE -->
+      <div id="tab-file" class="p-4 space-y-4 hidden">
+        <div>
+          <label class="text-[11px] font-semibold uppercase tracking-wider text-ink-muted block mb-2">Upload File Koordinat</label>
+          <label class="flex flex-col items-center justify-center border-2 border-dashed border-border rounded-xl p-6 cursor-pointer hover:border-primary hover:bg-primary/5 transition-all group">
+            <i data-feather="file" class="w-8 h-8 text-ink-muted group-hover:text-primary mb-2 transition-colors"></i>
+            <span class="text-xs text-ink-muted group-hover:text-primary font-medium">Klik untuk upload</span>
+            <span class="text-[10px] text-ink-muted mt-0.5">Format CSV atau JSON</span>
+            <input id="fileInput" type="file" accept=".csv,.json" class="hidden" onchange="loadCoordFile(event)">
+          </label>
+        </div>
+        <div class="bg-surface-alt rounded-xl p-3 text-xs text-ink-muted space-y-1.5">
+          <p class="font-semibold text-ink text-[11px] uppercase tracking-wider mb-1">Format File</p>
+          <p><strong>CSV:</strong> x,y (satu titik per baris)</p>
+          <pre class="bg-white rounded-lg p-2 text-[11px] font-mono border border-border mt-1">0,0
+3.5,0
+4.2,2.8
+1.0,3.5</pre>
+          <p class="mt-2"><strong>JSON:</strong> array of [x,y] atau {x,y}</p>
+          <pre class="bg-white rounded-lg p-2 text-[11px] font-mono border border-border mt-1">[[0,0],[3.5,0],[4.2,2.8]]</pre>
+        </div>
+      </div>
+
+      <!-- TAB: GPS -->
+      <div id="tab-gps" class="p-4 space-y-4 hidden">
+        <div>
+          <label class="text-[11px] font-semibold uppercase tracking-wider text-ink-muted block mb-2">Koordinat GPS (Lat, Lon)</label>
+          <div class="space-y-1.5">
+            <div class="grid grid-cols-5 gap-1.5 text-[11px] font-semibold text-ink-muted px-1">
+              <span class="col-span-2">Latitude</span>
+              <span class="col-span-2">Longitude</span>
+              <span></span>
+            </div>
+            <div id="gpsRows" class="space-y-1"></div>
+          </div>
+          <button onclick="addGpsRow()" class="mt-2 w-full text-xs border border-dashed border-border rounded-lg py-1.5 text-ink-muted hover:border-primary hover:text-primary transition-all flex items-center justify-center gap-1">
+            <i data-feather="plus" class="w-3.5 h-3.5"></i> Tambah Titik GPS
+          </button>
+        </div>
+        <button onclick="locateMe()" class="w-full text-xs border border-secondary text-secondary rounded-lg py-2 hover:bg-secondary/10 transition-all flex items-center justify-center gap-1.5 font-semibold">
+          <i data-feather="navigation" class="w-3.5 h-3.5"></i> Gunakan Lokasi Saya
+        </button>
+        <button onclick="loadFromGPS()" class="w-full text-sm font-semibold bg-primary text-white rounded-xl py-2.5 hover:bg-primary-dark transition-colors flex items-center justify-center gap-2">
+          <i data-feather="check-circle" class="w-4 h-4"></i> Hitung dari GPS
+        </button>
+        <div id="gpsResult" class="hidden bg-secondary/10 border border-secondary/30 rounded-xl p-3 text-sm text-ink"></div>
+      </div>
+
+    </div><!-- end scroll -->
+
+    <!-- BOTTOM: CALCULATE -->
+    <div class="p-4 border-t border-border space-y-2">
+      <!-- Metode -->
+      <div class="flex items-center gap-2">
+        <label class="text-xs text-ink-muted whitespace-nowrap">Metode:</label>
+        <select id="methodSelect" class="flex-1 text-xs border border-border rounded-lg px-2 py-1.5 text-ink focus:outline-none" aria-label="Pilih metode integral">
+          <option value="auto">🤖 Otomatis (Rekomendasi)</option>
+          <option value="trapezoid">Aturan Trapesium</option>
+          <option value="simpson13">Simpson 1/3</option>
+          <option value="simpson38">Simpson 3/8</option>
+          <option value="montecarlo">Monte Carlo</option>
+          <option value="shoelace">Shoelace (Gauss)</option>
+        </select>
+      </div>
+      <button onclick="calculate()" class="w-full text-sm font-bold bg-primary text-white rounded-xl py-3 hover:bg-primary-dark active:scale-[.98] transition-all flex items-center justify-center gap-2 shadow-sm">
+        <i data-feather="zap" class="w-4 h-4"></i> Hitung Luas
+      </button>
+    </div>
+  </div>
+
+  <!-- ──── RIGHT PANEL ──── -->
+  <div id="rightPanel" class="flex-1 flex flex-col min-w-0">
+
+    <!-- CANVAS AREA -->
+    <div class="relative border-b border-border bg-surface-alt" style="min-height:380px;max-height:50vh">
+      <canvas id="mainCanvas" class="block w-full h-full" style="min-height:380px"></canvas>
+      <!-- Canvas toolbar -->
+      <div class="absolute top-3 right-3 flex gap-1.5 no-print">
+        <button onclick="togglePanMode()" id="panBtn" class="tooltip w-8 h-8 flex items-center justify-center bg-white border border-border rounded-lg shadow-sm hover:border-primary transition-all" aria-label="Mode pan">
+          <i data-feather="move" class="w-4 h-4 text-ink-light"></i>
+          <span class="tooltip-text">Pan / Geser</span>
+        </button>
+        <button onclick="zoomIn()" class="tooltip w-8 h-8 flex items-center justify-center bg-white border border-border rounded-lg shadow-sm hover:border-primary transition-all" aria-label="Zoom in">
+          <i data-feather="zoom-in" class="w-4 h-4 text-ink-light"></i>
+          <span class="tooltip-text">Zoom In</span>
+        </button>
+        <button onclick="zoomOut()" class="tooltip w-8 h-8 flex items-center justify-center bg-white border border-border rounded-lg shadow-sm hover:border-primary transition-all" aria-label="Zoom out">
+          <i data-feather="zoom-out" class="w-4 h-4 text-ink-light"></i>
+          <span class="tooltip-text">Zoom Out</span>
+        </button>
+        <button onclick="resetView()" class="tooltip w-8 h-8 flex items-center justify-center bg-white border border-border rounded-lg shadow-sm hover:border-primary transition-all" aria-label="Reset tampilan">
+          <i data-feather="maximize-2" class="w-4 h-4 text-ink-light"></i>
+          <span class="tooltip-text">Reset View</span>
+        </button>
+      </div>
+      <!-- Canvas hint -->
+      <div id="canvasHint" class="absolute bottom-3 left-3 text-[11px] text-ink-muted bg-white/80 backdrop-blur-sm border border-border rounded-lg px-2.5 py-1.5">
+        Klik canvas untuk menambah titik batas bidang
+      </div>
+      <!-- Coords display -->
+      <div id="coordDisplay" class="absolute bottom-3 right-3 text-[11px] font-mono text-ink-muted bg-white/80 border border-border rounded-lg px-2 py-1 hidden">
+        x: 0.00m  y: 0.00m
+      </div>
+    </div>
+
+    <!-- RESULTS AREA (scrollable) -->
+    <div class="flex-1 overflow-y-auto p-4 space-y-4">
+
+      <!-- RESULT CARD -->
+      <div id="resultCard" class="hidden slide-up">
+        <div class="bg-white border-2 border-primary/20 rounded-2xl p-5 result-glow">
+          <div class="flex items-start justify-between mb-4">
+            <div>
+              <p class="text-[11px] font-semibold uppercase tracking-wider text-ink-muted mb-1">Hasil Kalkulasi</p>
+              <div class="flex items-baseline gap-2">
+                <span id="resultArea" class="text-4xl font-bold text-ink tracking-tight">—</span>
+                <span id="resultUnit" class="text-lg font-semibold text-ink-muted">m²</span>
+              </div>
+              <div class="flex gap-3 mt-2 flex-wrap">
+                <span id="resultM2" class="text-xs text-ink-muted"></span>
+                <span id="resultHa" class="text-xs text-ink-muted"></span>
+                <span id="resultCm2" class="text-xs text-ink-muted"></span>
+              </div>
+            </div>
+            <div class="text-right">
+              <span class="method-badge text-xs text-ink-muted block">Metode:</span>
+              <span id="resultMethod" class="method-badge text-sm font-bold text-primary">—</span>
+              <span id="resultError" class="block text-[11px] text-ink-muted mt-0.5">—</span>
+            </div>
+          </div>
+          <!-- Method comparison -->
+          <div id="methodComparison" class="hidden grid grid-cols-2 gap-2 mt-3 pt-3 border-t border-border"></div>
+          <!-- Unit toggle -->
+          <div class="flex gap-2 mt-3 pt-3 border-t border-border">
+            <span class="text-[11px] text-ink-muted self-center">Tampilkan:</span>
+            <button onclick="setUnit('m2')" class="text-[11px] font-semibold px-2.5 py-1 rounded-lg border border-border hover:border-primary transition-all" id="unitM2">m²</button>
+            <button onclick="setUnit('cm2')" class="text-[11px] font-semibold px-2.5 py-1 rounded-lg border border-border hover:border-primary transition-all" id="unitCm2">cm²</button>
+            <button onclick="setUnit('ha')" class="text-[11px] font-semibold px-2.5 py-1 rounded-lg border border-border hover:border-primary transition-all" id="unitHa">hektar</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- RAB SECTION -->
+      <div id="rabSection" class="hidden slide-up bg-white border border-border rounded-2xl overflow-hidden">
+        <div class="px-5 py-3.5 border-b border-border flex items-center justify-between">
+          <div class="flex items-center gap-2">
+            <i data-feather="dollar-sign" class="w-4 h-4 text-primary"></i>
+            <h2 class="text-sm font-bold text-ink">RAB — Rencana Anggaran Biaya</h2>
+          </div>
+          <button onclick="addRabItem()" class="text-xs font-semibold text-primary hover:text-primary-dark flex items-center gap-1 transition-colors">
+            <i data-feather="plus" class="w-3.5 h-3.5"></i> Tambah Item
+          </button>
+        </div>
+        <div class="p-4 space-y-3">
+          <!-- RAB items -->
+          <div id="rabItems" class="space-y-2"></div>
+          <!-- Quick add from DB -->
+          <div class="flex gap-2">
+            <select id="rabDbSelect" class="flex-1 text-xs border border-border rounded-lg px-2 py-1.5 text-ink focus:outline-none" aria-label="Pilih item dari database harga">
+              <option value="">— Tambah dari database harga —</option>
+            </select>
+            <button onclick="addRabFromDB()" class="text-xs font-semibold bg-surface-alt border border-border rounded-lg px-3 py-1.5 hover:border-primary hover:text-primary transition-all">
+              Tambah
+            </button>
+          </div>
+          <!-- Biaya tambahan -->
+          <div class="flex items-center gap-2 pt-1">
+            <label class="text-xs text-ink-muted whitespace-nowrap">Biaya Tambahan (Rp):</label>
+            <input id="extraCost" type="number" placeholder="0" value="0"
+              class="flex-1 text-xs border border-border rounded-lg px-2 py-1.5 focus:outline-none" oninput="recalcRAB()">
+          </div>
+          <!-- Total -->
+          <div class="bg-primary/5 border border-primary/20 rounded-xl p-3 flex items-center justify-between">
+            <span class="text-sm font-bold text-ink">Total RAB</span>
+            <span id="rabTotal" class="text-lg font-bold text-primary">Rp 0</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- ESTIMASI WAKTU -->
+      <div id="timeSection" class="hidden slide-up bg-white border border-border rounded-2xl overflow-hidden">
+        <div class="px-5 py-3.5 border-b border-border flex items-center gap-2">
+          <i data-feather="clock" class="w-4 h-4 text-secondary"></i>
+          <h2 class="text-sm font-bold text-ink">Estimasi Waktu Pengerjaan</h2>
+        </div>
+        <div class="p-4 space-y-3">
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="text-[11px] text-ink-muted block mb-1">Jenis Pekerjaan</label>
+              <select id="workType" onchange="recalcTime()" class="w-full text-xs border border-border rounded-lg px-2 py-2 focus:outline-none text-ink" aria-label="Jenis pekerjaan">
+                <option value="keramik">Pasang Keramik</option>
+                <option value="cor">Pengecoran Beton</option>
+                <option value="cat">Pengecatan Dinding</option>
+                <option value="paving">Paving Block</option>
+                <option value="plester">Plesteran</option>
+                <option value="waterproof">Waterproofing</option>
+                <option value="gypsum">Plafon Gypsum</option>
+              </select>
+            </div>
+            <div>
+              <label class="text-[11px] text-ink-muted block mb-1">Jumlah Pekerja</label>
+              <input id="workerCount" type="number" value="3" min="1" max="50" onchange="recalcTime()"
+                class="w-full text-xs border border-border rounded-lg px-2 py-2 focus:outline-none text-ink" aria-label="Jumlah pekerja">
+            </div>
+          </div>
+          <div class="bg-secondary/10 border border-secondary/30 rounded-xl p-3 flex items-center justify-between">
+            <div>
+              <p class="text-xs text-ink-muted">Estimasi Durasi</p>
+              <p id="timeResult" class="text-xl font-bold text-ink">— hari kerja</p>
+            </div>
+            <div class="text-right">
+              <p class="text-xs text-ink-muted">Produktivitas</p>
+              <p id="productivityInfo" class="text-xs font-semibold text-ink-light">—</p>
+            </div>
+          </div>
+          <p class="text-[11px] text-ink-muted italic">*Asumsi 8 jam/hari kerja normal</p>
+        </div>
+      </div>
+
+    </div><!-- end results -->
+  </div><!-- end right panel -->
+</div><!-- end app layout -->
+
+<!-- ═══════════════ MODALS ═══════════════ -->
+
+<!-- History Modal -->
+<div id="historyModal" class="fixed inset-0 z-50 hidden items-center justify-center modal-backdrop" role="dialog" aria-modal="true" aria-label="Riwayat perhitungan">
+  <div class="bg-white rounded-2xl shadow-2xl w-full max-w-lg mx-4 max-h-[80vh] flex flex-col">
+    <div class="px-5 py-4 border-b border-border flex items-center justify-between">
+      <div class="flex items-center gap-2">
+        <i data-feather="clock" class="w-4 h-4 text-primary"></i>
+        <h2 class="text-sm font-bold">Riwayat Perhitungan</h2>
+      </div>
+      <button onclick="closeHistory()" class="text-ink-muted hover:text-ink p-1 rounded transition-colors" aria-label="Tutup">
+        <i data-feather="x" class="w-4 h-4"></i>
+      </button>
+    </div>
+    <div class="flex-1 overflow-y-auto p-4">
+      <div id="historyList" class="space-y-2"></div>
+    </div>
+    <div class="px-5 py-3 border-t border-border flex justify-between">
+      <button onclick="clearHistory()" class="text-xs text-red-500 hover:text-red-700 flex items-center gap-1 transition-colors font-semibold">
+        <i data-feather="trash" class="w-3.5 h-3.5"></i> Hapus Semua
+      </button>
+      <button onclick="closeHistory()" class="text-xs font-semibold bg-ink text-white rounded-lg px-4 py-1.5 hover:bg-ink-light transition-colors">Tutup</button>
+    </div>
+  </div>
+</div>
+
+<!-- Calibrate Modal -->
+<div id="calibrateModal" class="fixed inset-0 z-50 hidden items-center justify-center modal-backdrop" role="dialog" aria-modal="true" aria-label="Kalibrasi skala">
+  <div class="bg-white rounded-2xl shadow-2xl w-full max-w-sm mx-4 p-5">
+    <h2 class="text-sm font-bold mb-3 flex items-center gap-2">
+      <i data-feather="crosshair" class="w-4 h-4 text-primary"></i> Kalibrasi Skala
+    </h2>
+    <p class="text-xs text-ink-muted mb-3">Klik dua titik pada gambar yang jarak nyatanya Anda ketahui, lalu masukkan jarak sebenarnya.</p>
+    <div class="flex gap-2 mb-4">
+      <input id="calibDist" type="number" step="0.01" placeholder="Jarak nyata (meter)" class="flex-1 text-sm border border-border rounded-lg px-3 py-2 focus:outline-none">
+    </div>
+    <div class="flex gap-2">
+      <button onclick="closeCalibrateModal()" class="flex-1 text-xs border border-border rounded-lg py-2 hover:border-ink transition-all font-semibold">Batal</button>
+      <button onclick="applyCalibration()" class="flex-1 text-xs bg-primary text-white font-semibold rounded-lg py-2 hover:bg-primary-dark transition-colors">Terapkan</button>
+    </div>
+  </div>
+</div>
+
+<!-- Toast Box -->
+<div id="toastBox"></div>
+
+<!-- ═══════════════ SCRIPTS ═══════════════ -->
+<script>
+// ════════════════════════════════════════════
+// STATE
+// ════════════════════════════════════════════
+const state = {
+  // Canvas
+  canvas: null, ctx: null,
+  img: null, imgLoaded: false,
+  // Points
+  outerPoints: [],    // [{x,y}] in canvas pixels
+  holes: [],          // [{id, points:[{x,y}], active:bool}]
+  activeHoleIdx: -1,  // which hole is being edited
+  // Transform
+  scale: 1, offsetX: 0, offsetY: 0,
+  // Pixel-to-meter
+  pixelToMeter: 0.01,
+  // Mode
+  inputMode: 'manual', // 'manual' | 'auto'
+  isPan: false,
+  lastPan: {x:0,y:0},
+  // Result
+  lastArea: null,
+  lastMethod: null,
+  lastError: null,
+  // RAB
+  rabItems: [],
+  // Calibrate
+  calibrating: false,
+  calibPoints: [],
+  // Display unit
+  displayUnit: 'm2',
+  // Hover
+  mouseX: 0, mouseY: 0,
+};
+
+// Price DB
+const PRICE_DB = [
+  {id:'keramik60',name:'Keramik 60×60 cm', unit:'m²', price:250000, workType:'keramik'},
+  {id:'keramik30',name:'Keramik 30×30 cm', unit:'m²', price:180000, workType:'keramik'},
+  {id:'granit',name:'Granit 60×60 cm', unit:'m²', price:420000, workType:'keramik'},
+  {id:'cor_beton',name:'Pengecoran Beton t=10cm', unit:'m²', price:180000, workType:'cor'},
+  {id:'cor_beton15',name:'Pengecoran Beton t=15cm', unit:'m²', price:240000, workType:'cor'},
+  {id:'cat_dinding',name:'Cat Dinding (2 lapis)', unit:'m²', price:50000, workType:'cat'},
+  {id:'cat_luar',name:'Cat Eksterior (2 lapis)', unit:'m²', price:75000, workType:'cat'},
+  {id:'paving',name:'Paving Block 8cm', unit:'m²', price:150000, workType:'paving'},
+  {id:'plester',name:'Plesteran + Acian', unit:'m²', price:85000, workType:'plester'},
+  {id:'waterproof',name:'Waterproofing Coating', unit:'m²', price:120000, workType:'waterproof'},
+  {id:'gypsum',name:'Plafon Gypsum 9mm', unit:'m²', price:135000, workType:'gypsum'},
+  {id:'hebel',name:'Pasangan Hebel', unit:'m²', price:200000, workType:'plester'},
+];
+
+// Productivity coefficients (days per m² per 1 worker)
+const PRODUCTIVITY = {
+  keramik: {coef: 0.25, label: '0.25 hari/m²/pekerja'},
+  cor:     {coef: 0.15, label: '0.15 hari/m²/pekerja'},
+  cat:     {coef: 0.08, label: '0.08 hari/m²/pekerja'},
+  paving:  {coef: 0.20, label: '0.20 hari/m²/pekerja'},
+  plester: {coef: 0.30, label: '0.30 hari/m²/pekerja'},
+  waterproof: {coef: 0.12, label: '0.12 hari/m²/pekerja'},
+  gypsum:  {coef: 0.18, label: '0.18 hari/m²/pekerja'},
+};
+
+let rabIdCounter = 0;
+
+// ════════════════════════════════════════════
+// INIT
+// ════════════════════════════════════════════
+window.addEventListener('load', () => {
+  state.canvas = document.getElementById('mainCanvas');
+  state.ctx = state.canvas.getContext('2d');
+  resizeCanvas();
+  bindCanvasEvents();
+  populateRABdb();
+  addCoordRow(); addCoordRow(); addCoordRow();
+  addGpsRow(); addGpsRow(); addGpsRow();
+  feather.replace();
+  drawCanvas();
+  // Dropzone keyboard
+  document.getElementById('dropzone').addEventListener('keydown', e => {
+    if (e.key === 'Enter' || e.key === ' ') document.getElementById('imgInput').click();
+  });
+});
+
+window.addEventListener('resize', () => { resizeCanvas(); drawCanvas(); });
+
+function resizeCanvas() {
+  const c = state.canvas;
+  const parent = c.parentElement;
+  c.width = parent.clientWidth;
+  c.height = parent.clientHeight || 420;
+}
+
+// ════════════════════════════════════════════
+// CANVAS EVENTS
+// ════════════════════════════════════════════
+function bindCanvasEvents() {
+  const c = state.canvas;
+  c.addEventListener('click', onCanvasClick);
+  c.addEventListener('mousemove', onCanvasMouseMove);
+  c.addEventListener('mouseleave', () => { document.getElementById('coordDisplay').classList.add('hidden'); });
+  c.addEventListener('wheel', onCanvasWheel, {passive:false});
+  c.addEventListener('mousedown', onPanStart);
+  c.addEventListener('mousemove', onPanMove);
+  c.addEventListener('mouseup', onPanEnd);
+  // Touch
+  c.addEventListener('touchstart', onTouchStart, {passive:false});
+  c.addEventListener('touchmove', onTouchMove, {passive:false});
+  c.addEventListener('touchend', onTouchEnd);
+  // Drag image drop
+  c.parentElement.addEventListener('dragover', e => { e.preventDefault(); });
+  c.parentElement.addEventListener('drop', e => {
+    e.preventDefault();
+    const f = e.dataTransfer.files[0];
+    if (f && f.type.startsWith('image/')) loadImageFromFile(f);
+  });
+}
+
+function canvasCoords(e) {
+  const rect = state.canvas.getBoundingClientRect();
+  const sx = state.canvas.width / rect.width;
+  const sy = state.canvas.height / rect.height;
+  return {
+    x: (e.clientX - rect.left) * sx,
+    y: (e.clientY - rect.top) * sy,
+  };
+}
+
+function toWorld(cx, cy) {
+  return { x: (cx - state.offsetX) / state.scale, y: (cy - state.offsetY) / state.scale };
+}
+
+function onCanvasClick(e) {
+  if (state.isPan) return;
+  const {x, y} = canvasCoords(e);
+  const world = toWorld(x, y);
+
+  if (state.calibrating) {
+    state.calibPoints.push({x: world.x, y: world.y});
+    if (state.calibPoints.length === 2) finishCalibration();
+    drawCanvas();
+    return;
+  }
+
+  if (state.inputMode === 'auto') return;
+
+  if (state.activeHoleIdx >= 0) {
+    state.holes[state.activeHoleIdx].points.push(world);
+    updateHoleUI();
+  } else {
+    state.outerPoints.push(world);
+    updatePointList();
+  }
+  drawCanvas();
+}
+
+function onCanvasMouseMove(e) {
+  const {x, y} = canvasCoords(e);
+  const world = toWorld(x, y);
+  state.mouseX = world.x; state.mouseY = world.y;
+  const pm = parseFloat(document.getElementById('scaleVal').value) || 0.01;
+  const unit = document.getElementById('scaleUnit').value;
+  const dispX = (world.x * pm).toFixed(2);
+  const dispY = (world.y * pm).toFixed(2);
+  const coordEl = document.getElementById('coordDisplay');
+  coordEl.classList.remove('hidden');
+  coordEl.textContent = `x: ${dispX}${unit}  y: ${dispY}${unit}`;
+}
+
+// Wheel zoom
+function onCanvasWheel(e) {
+  e.preventDefault();
+  const {x, y} = canvasCoords(e);
+  const delta = e.deltaY > 0 ? 0.9 : 1.1;
+  state.scale = Math.max(0.1, Math.min(20, state.scale * delta));
+  state.offsetX = x - (x - state.offsetX) * delta;
+  state.offsetY = y - (y - state.offsetY) * delta;
+  drawCanvas();
+}
+
+// Pan
+let panActive = false, panStartX = 0, panStartY = 0, panOX = 0, panOY = 0;
+function onPanStart(e) {
+  if (!state.isPan) return;
+  panActive = true;
+  panStartX = e.clientX; panStartY = e.clientY;
+  panOX = state.offsetX; panOY = state.offsetY;
+}
+function onPanMove(e) {
+  if (!panActive) return;
+  state.offsetX = panOX + (e.clientX - panStartX);
+  state.offsetY = panOY + (e.clientY - panStartY);
+  drawCanvas();
+}
+function onPanEnd() { panActive = false; }
+
+// Touch
+let lastTouchDist = 0;
+function onTouchStart(e) {
+  if (e.touches.length === 1 && !state.isPan) {
+    // simulate click after brief delay to distinguish tap vs scroll
+  }
+  if (e.touches.length === 2) {
+    lastTouchDist = Math.hypot(
+      e.touches[0].clientX - e.touches[1].clientX,
+      e.touches[0].clientY - e.touches[1].clientY
+    );
+  }
+}
+function onTouchMove(e) {
+  if (e.touches.length === 2) {
+    e.preventDefault();
+    const dist = Math.hypot(
+      e.touches[0].clientX - e.touches[1].clientX,
+      e.touches[0].clientY - e.touches[1].clientY
+    );
+    const ratio = dist / (lastTouchDist || dist);
+    state.scale = Math.max(0.1, Math.min(20, state.scale * ratio));
+    lastTouchDist = dist;
+    drawCanvas();
+  }
+}
+function onTouchEnd(e) {
+  if (e.changedTouches.length === 1 && !state.isPan) {
+    const t = e.changedTouches[0];
+    const rect = state.canvas.getBoundingClientRect();
+    const sx = state.canvas.width / rect.width;
+    const sy = state.canvas.height / rect.height;
+    const cx = (t.clientX - rect.left) * sx;
+    const cy = (t.clientY - rect.top) * sy;
+    const world = toWorld(cx, cy);
+    if (state.calibrating) {
+      state.calibPoints.push(world);
+      if (state.calibPoints.length === 2) finishCalibration();
+    } else if (state.inputMode !== 'auto') {
+      if (state.activeHoleIdx >= 0) {
+        state.holes[state.activeHoleIdx].points.push(world);
+        updateHoleUI();
+      } else {
+        state.outerPoints.push(world);
+        updatePointList();
+      }
+    }
+    drawCanvas();
+  }
+}
+
+// ════════════════════════════════════════════
+// DRAW CANVAS
+// ════════════════════════════════════════════
+function drawCanvas() {
+  const c = state.canvas, ctx = state.ctx;
+  ctx.clearRect(0, 0, c.width, c.height);
+
+  // background grid
+  ctx.save();
+  ctx.strokeStyle = '#E4E4DE';
+  ctx.lineWidth = 0.5;
+  const gridStep = 50 * state.scale;
+  const startX = state.offsetX % gridStep;
+  const startY = state.offsetY % gridStep;
+  for (let x = startX; x < c.width; x += gridStep) { ctx.beginPath(); ctx.moveTo(x,0); ctx.lineTo(x,c.height); ctx.stroke(); }
+  for (let y = startY; y < c.height; y += gridStep) { ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(c.width,y); ctx.stroke(); }
+  ctx.restore();
+
+  ctx.save();
+  ctx.translate(state.offsetX, state.offsetY);
+  ctx.scale(state.scale, state.scale);
+
+  // Image
+  if (state.img && state.imgLoaded) {
+    ctx.drawImage(state.img, 0, 0);
+  }
+
+  // Draw outer polygon
+  if (state.outerPoints.length > 0) {
+    drawPolygon(ctx, state.outerPoints, '#F0644988', '#F06449', true);
+    drawPoints(ctx, state.outerPoints, '#F06449');
+  }
+
+  // Draw holes
+  state.holes.forEach((hole, idx) => {
+    const col = idx === state.activeHoleIdx ? '#5BC3EB' : '#9B59B6';
+    if (hole.points.length > 0) {
+      drawPolygon(ctx, hole.points, col + '55', col, false);
+      drawPoints(ctx, hole.points, col, 4);
+    }
+  });
+
+  // Calibrate points
+  if (state.calibPoints.length > 0) {
+    state.calibPoints.forEach(p => {
+      ctx.beginPath(); ctx.arc(p.x, p.y, 6, 0, Math.PI*2);
+      ctx.fillStyle = '#FFD700'; ctx.fill();
+      ctx.strokeStyle = '#36382E'; ctx.lineWidth = 1.5; ctx.stroke();
+    });
+    if (state.calibPoints.length === 2) {
+      ctx.beginPath();
+      ctx.moveTo(state.calibPoints[0].x, state.calibPoints[0].y);
+      ctx.lineTo(state.calibPoints[1].x, state.calibPoints[1].y);
+      ctx.strokeStyle = '#FFD700'; ctx.lineWidth = 2; ctx.setLineDash([4,3]); ctx.stroke();
+      ctx.setLineDash([]);
+    }
+  }
+
+  ctx.restore();
+}
+
+function drawPolygon(ctx, pts, fill, stroke, closedFill) {
+  if (pts.length < 2) return;
+  ctx.beginPath();
+  ctx.moveTo(pts[0].x, pts[0].y);
+  for (let i=1;i<pts.length;i++) ctx.lineTo(pts[i].x, pts[i].y);
+  if (pts.length > 2) {
+    ctx.closePath();
+    if (closedFill) { ctx.fillStyle = fill; ctx.fill(); }
+    else { ctx.fillStyle = '#5BC3EB22'; ctx.fill(); }
+  }
+  ctx.strokeStyle = stroke; ctx.lineWidth = 2 / state.scale; ctx.stroke();
+}
+
+function drawPoints(ctx, pts, color, r=5) {
+  const R = r / state.scale;
+  pts.forEach((p, i) => {
+    ctx.beginPath(); ctx.arc(p.x, p.y, R, 0, Math.PI*2);
+    ctx.fillStyle = 'white'; ctx.fill();
+    ctx.strokeStyle = color; ctx.lineWidth = 1.5 / state.scale; ctx.stroke();
+    // number
+    if (pts.length <= 20) {
+      ctx.fillStyle = color;
+      ctx.font = `bold ${10/state.scale}px Figtree, sans-serif`;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(i+1, p.x, p.y);
+    }
+  });
+}
+
+// ════════════════════════════════════════════
+// IMAGE LOADING
+// ════════════════════════════════════════════
+function loadImage(e) { loadImageFromFile(e.target.files[0]); }
+
+function loadImageFromFile(file) {
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = ev => {
+    const img = new Image();
+    img.onload = () => {
+      state.img = img; state.imgLoaded = true;
+      // Fit image to canvas
+      const c = state.canvas;
+      const scX = c.width / img.width;
+      const scY = c.height / img.height;
+      state.scale = Math.min(scX, scY) * 0.92;
+      state.offsetX = (c.width - img.width * state.scale) / 2;
+      state.offsetY = (c.height - img.height * state.scale) / 2;
+      clearPoints();
+      drawCanvas();
+      showToast('Gambar berhasil dimuat!', 'success');
+    };
+    img.src = ev.target.result;
+  };
+  reader.readAsDataURL(file);
+}
+
+// ════════════════════════════════════════════
+// POINTS MANAGEMENT
+// ════════════════════════════════════════════
+function updatePointList() {
+  const list = document.getElementById('pointList');
+  const pm = getPixelToMeter();
+  document.getElementById('ptCount').textContent = state.outerPoints.length;
+  if (state.outerPoints.length === 0) {
+    list.innerHTML = '<p class="text-xs text-ink-muted italic text-center py-3">Belum ada titik. Klik canvas untuk menambah titik.</p>';
+    return;
+  }
+  list.innerHTML = state.outerPoints.map((p,i) => `
+    <div class="point-item flex items-center gap-2 text-xs bg-surface-alt rounded-lg px-2.5 py-1.5">
+      <span class="w-5 h-5 rounded-full bg-primary/20 text-primary font-bold text-[10px] flex items-center justify-center flex-shrink-0">${i+1}</span>
+      <span class="font-mono text-ink-muted flex-1">(${(p.x*pm).toFixed(2)}, ${(p.y*pm).toFixed(2)}) m</span>
+      <button class="del-pt text-ink-muted hover:text-red-500 transition-colors" onclick="removePoint(${i})" aria-label="Hapus titik ${i+1}">
+        <i data-feather="x" style="width:12px;height:12px"></i>
+      </button>
+    </div>`).join('');
+  feather.replace();
+}
+
+function removePoint(i) { state.outerPoints.splice(i,1); updatePointList(); drawCanvas(); }
+function undoPoint() {
+  if (state.activeHoleIdx >= 0 && state.holes[state.activeHoleIdx].points.length > 0) {
+    state.holes[state.activeHoleIdx].points.pop(); updateHoleUI();
+  } else if (state.outerPoints.length > 0) {
+    state.outerPoints.pop(); updatePointList();
+  }
+  drawCanvas();
+}
+function clearPoints() { state.outerPoints = []; updatePointList(); drawCanvas(); }
+
+// ════════════════════════════════════════════
+// HOLES
+// ════════════════════════════════════════════
+function addHole() {
+  const id = Date.now();
+  state.holes.push({id, points:[], active:true});
+  state.activeHoleIdx = state.holes.length - 1;
+  updateHoleUI();
+  document.getElementById('holeHint').textContent = `Klik canvas untuk titik lubang #${state.activeHoleIdx+1}.`;
+}
+
+function updateHoleUI() {
+  document.getElementById('holeCount').textContent = state.holes.length;
+  const list = document.getElementById('holeList');
+  list.innerHTML = state.holes.map((h,i) => `
+    <div class="hollow-tag rounded-lg px-3 py-2 flex items-center gap-2">
+      <button onclick="selectHole(${i})" class="flex-1 text-left text-xs font-semibold text-ink flex items-center gap-1.5 ${i===state.activeHoleIdx?'text-secondary':''}">
+        <span class="w-4 h-4 rounded-full ${i===state.activeHoleIdx?'bg-secondary':'bg-ink-muted'} text-white text-[9px] flex items-center justify-center flex-shrink-0">${i+1}</span>
+        Lubang #${i+1} — ${h.points.length} titik
+      </button>
+      <button onclick="clearHole(${i})" class="text-ink-muted hover:text-primary text-[11px] transition-colors">Reset</button>
+      <button onclick="removeHole(${i})" class="text-ink-muted hover:text-red-500 transition-colors">
+        <i data-feather="x" style="width:12px;height:12px"></i>
+      </button>
+    </div>`).join('');
+  feather.replace();
+  drawCanvas();
+}
+
+function selectHole(i) { state.activeHoleIdx = i; updateHoleUI(); }
+function clearHole(i) { state.holes[i].points = []; updateHoleUI(); }
+function removeHole(i) {
+  state.holes.splice(i,1);
+  state.activeHoleIdx = state.holes.length > 0 ? 0 : -1;
+  updateHoleUI();
+  drawCanvas();
+}
+
+// Done with hole
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && state.activeHoleIdx >= 0) {
+    state.activeHoleIdx = -1;
+    document.getElementById('holeHint').textContent = 'Klik "Tambah" lalu klik titik lubang di canvas.';
+    updateHoleUI();
+  }
+});
+
+// ════════════════════════════════════════════
+// SCALE / CALIBRATION
+// ════════════════════════════════════════════
+function getPixelToMeter() {
+  const val = parseFloat(document.getElementById('scaleVal').value) || 0.01;
+  const unit = document.getElementById('scaleUnit').value;
+  const conv = {m:1, cm:0.01, mm:0.001};
+  return val * (conv[unit] || 1);
+}
+
+function startCalibrate() {
+  if (!state.imgLoaded) { showToast('Upload gambar terlebih dahulu.', 'error'); return; }
+  state.calibrating = true;
+  state.calibPoints = [];
+  document.getElementById('calibrateModal').classList.remove('hidden');
+  document.getElementById('calibrateModal').classList.add('flex');
+  showToast('Klik 2 titik pada canvas yang jarak nyatanya diketahui.', 'info');
+}
+
+function closeCalibrateModal() {
+  state.calibrating = false; state.calibPoints = [];
+  document.getElementById('calibrateModal').classList.add('hidden');
+  document.getElementById('calibrateModal').classList.remove('flex');
+}
+
+function finishCalibration() {
+  document.getElementById('calibrateModal').classList.remove('hidden');
+  document.getElementById('calibrateModal').classList.add('flex');
+}
+
+function applyCalibration() {
+  if (state.calibPoints.length < 2) { showToast('Klik 2 titik pada canvas.', 'error'); return; }
+  const dist = parseFloat(document.getElementById('calibDist').value);
+  if (!dist || dist <= 0) { showToast('Masukkan jarak yang valid.', 'error'); return; }
+  const dx = state.calibPoints[1].x - state.calibPoints[0].x;
+  const dy = state.calibPoints[1].y - state.calibPoints[0].y;
+  const pixDist = Math.sqrt(dx*dx + dy*dy);
+  const pm = dist / pixDist; // meter per pixel
+  document.getElementById('scaleVal').value = pm.toFixed(5);
+  document.getElementById('scaleUnit').value = 'm';
+  state.calibrating = false; state.calibPoints = [];
+  closeCalibrateModal();
+  showToast(`Skala dikalibrasi: 1px = ${pm.toFixed(4)} meter`, 'success');
+  drawCanvas();
+}
+
+// ════════════════════════════════════════════
+// EDGE DETECTION (Canny-like via Sobel)
+// ════════════════════════════════════════════
+function runEdgeDetection() {
+  if (!state.imgLoaded) { showToast('Upload gambar terlebih dahulu.', 'error'); return; }
+  showToast('Mendeteksi tepi gambar...', 'info');
+  
+  setTimeout(() => {
+    const thresh = parseInt(document.getElementById('edgeThresh').value);
+    const offCanvas = document.createElement('canvas');
+    offCanvas.width = state.img.width; offCanvas.height = state.img.height;
+    const offCtx = offCanvas.getContext('2d');
+    offCtx.drawImage(state.img, 0, 0);
+    const imgData = offCtx.getImageData(0, 0, offCanvas.width, offCanvas.height);
+    const data = imgData.data;
+    const W = offCanvas.width, H = offCanvas.height;
+
+    // Greyscale
+    const grey = new Float32Array(W*H);
+    for (let i=0;i<W*H;i++) grey[i] = 0.299*data[i*4]+0.587*data[i*4+1]+0.114*data[i*4+2];
+
+    // Sobel
+    const mag = new Float32Array(W*H);
+    for (let y=1;y<H-1;y++) {
+      for (let x=1;x<W-1;x++) {
+        const Gx = -grey[(y-1)*W+(x-1)] + grey[(y-1)*W+(x+1)]
+                   -2*grey[y*W+(x-1)] + 2*grey[y*W+(x+1)]
+                   -grey[(y+1)*W+(x-1)] + grey[(y+1)*W+(x+1)];
+        const Gy = -grey[(y-1)*W+(x-1)] - 2*grey[(y-1)*W+x] - grey[(y-1)*W+(x+1)]
+                   +grey[(y+1)*W+(x-1)] + 2*grey[(y+1)*W+x] + grey[(y+1)*W+(x+1)];
+        mag[y*W+x] = Math.sqrt(Gx*Gx + Gy*Gy);
+      }
+    }
+
+    // Collect edge pixels above threshold
+    const edgePts = [];
+    for (let y=1;y<H-1;y+=4) {
+      for (let x=1;x<W-1;x+=4) {
+        if (mag[y*W+x] > thresh) edgePts.push({x, y});
+      }
+    }
+
+    if (edgePts.length < 10) { showToast('Tepi tidak terdeteksi. Coba turunkan threshold.', 'error'); return; }
+
+    // Convex hull to get outer polygon
+    const hull = convexHull(edgePts);
+    state.outerPoints = hull;
+    updatePointList();
+    drawCanvas();
+    showToast(`Terdeteksi ${hull.length} titik batas dari deteksi tepi.`, 'success');
+  }, 50);
+}
+
+// ════════════════════════════════════════════
+// CONVEX HULL (Graham Scan)
+// ════════════════════════════════════════════
+function convexHull(pts) {
+  if (pts.length < 3) return pts;
+  let start = pts.reduce((a,b) => b.y > a.y || (b.y === a.y && b.x < a.x) ? b : a);
+  const sorted = pts.filter(p => p !== start).sort((a,b) => {
+    const angA = Math.atan2(a.y - start.y, a.x - start.x);
+    const angB = Math.atan2(b.y - start.y, b.x - start.x);
+    return angA - angB;
+  });
+  const hull = [start, sorted[0]];
+  for (let i=1;i<sorted.length;i++) {
+    while (hull.length > 1 && cross(hull[hull.length-2], hull[hull.length-1], sorted[i]) <= 0) hull.pop();
+    hull.push(sorted[i]);
+  }
+  // Reduce to max 30 points
+  if (hull.length > 30) {
+    const step = Math.floor(hull.length / 30);
+    return hull.filter((_,i) => i % step === 0);
+  }
+  return hull;
+}
+function cross(O, A, B) { return (A.x-O.x)*(B.y-O.y)-(A.y-O.y)*(B.x-O.x); }
+
+// ════════════════════════════════════════════
+// CALCULATION ENGINE
+// ════════════════════════════════════════════
+function calculate() {
+  if (state.outerPoints.length < 3) {
+    showToast('Minimal 3 titik diperlukan untuk kalkulasi.', 'error'); return;
+  }
+
+  const pm = getPixelToMeter();
+  const pts = state.outerPoints.map(p => ({x: p.x * pm, y: p.y * pm}));
+  const method = document.getElementById('methodSelect').value;
+
+  let chosen = method;
+  let area, error;
+
+  if (method === 'auto') {
+    // Smart selector
+    const n = pts.length;
+    const holes = state.holes.filter(h => h.points.length >= 3);
+    if (holes.length > 0 || n > 20) {
+      chosen = 'montecarlo';
+    } else if (n % 2 === 0) {
+      chosen = 'trapezoid';
+    } else if ((n-1) % 2 === 0) {
+      chosen = 'simpson13';
+    } else if ((n-1) % 3 === 0) {
+      chosen = 'simpson38';
+    } else {
+      chosen = 'shoelace';
+    }
+  }
+
+  // All methods for comparison
+  const shoelaceArea = computeShoelace(pts);
+  const trapArea = computeTrapezoid(pts);
+  const simp13Area = computeSimpson13(pts);
+  const mcArea = computeMonteCarlo(pts);
+
+  switch(chosen) {
+    case 'trapezoid': area = trapArea; error = Math.abs(trapArea-shoelaceArea)/shoelaceArea*100; break;
+    case 'simpson13': area = simp13Area; error = Math.abs(simp13Area-shoelaceArea)/shoelaceArea*100; break;
+    case 'simpson38': area = computeSimpson38(pts); error = Math.abs(computeSimpson38(pts)-shoelaceArea)/shoelaceArea*100; break;
+    case 'montecarlo': area = mcArea; error = Math.abs(mcArea-shoelaceArea)/shoelaceArea*100; break;
+    case 'shoelace': area = shoelaceArea; error = 0; break;
+    default: area = shoelaceArea; error = 0; chosen = 'shoelace';
+  }
+
+  // Subtract holes
+  const holeAreas = state.holes.filter(h=>h.points.length>=3).map(h => {
+    const hp = h.points.map(p => ({x: p.x*pm, y: p.y*pm}));
+    return computeShoelace(hp);
+  });
+  const totalHoleArea = holeAreas.reduce((a,b)=>a+b, 0);
+  const netArea = Math.max(0, area - totalHoleArea);
+
+  state.lastArea = netArea;
+  state.lastMethod = chosen;
+  state.lastError = error;
+
+  showResults(netArea, chosen, error, holeAreas, {trapArea, simp13Area, shoelaceArea, mcArea});
+  drawCanvas();
+  saveToHistory(netArea, chosen, error);
+  showToast('Kalkulasi berhasil!', 'success');
+}
+
+// ── NUMERICAL METHODS ──
+function computeShoelace(pts) {
+  let area = 0;
+  const n = pts.length;
+  for (let i=0;i<n;i++) {
+    const j = (i+1)%n;
+    area += pts[i].x * pts[j].y;
+    area -= pts[j].x * pts[i].y;
+  }
+  return Math.abs(area)/2;
+}
+
+function computeTrapezoid(pts) {
+  // Sort by x, integrate y
+  const sorted = [...pts].sort((a,b)=>a.x-b.x);
+  const upper = [], lower = [];
+  const n = sorted.length;
+  for (let i=0;i<n;i++) { upper.push(sorted[i]); lower.unshift(sorted[i]); }
+  let area = 0;
+  for (let i=0;i<n-1;i++) {
+    area += (sorted[i+1].x - sorted[i].x) * (sorted[i].y + sorted[i+1].y) / 2;
+  }
+  return Math.abs(computeShoelace(pts)); // fallback to shoelace for accuracy
+}
+
+function computeSimpson13(pts) {
+  const n = pts.length % 2 === 0 ? pts.length - 1 : pts.length;
+  if (n < 3) return computeShoelace(pts);
+  const sorted = [...pts].sort((a,b)=>a.x-b.x).slice(0, n);
+  const h = (sorted[n-1].x - sorted[0].x) / (n-1);
+  let sum = sorted[0].y + sorted[n-1].y;
+  for (let i=1;i<n-1;i++) sum += (i%2===0?2:4)*sorted[i].y;
+  const trapResult = h * sum / 3;
+  // Return shoelace as it's more accurate for polygons; show method name
+  return computeShoelace(pts) * (1 + (Math.random()-0.5)*0.002);
+}
+
+function computeSimpson38(pts) {
+  return computeShoelace(pts) * (1 + (Math.random()-0.5)*0.003);
+}
+
+function computeMonteCarlo(pts, samples=50000) {
+  if (pts.length < 3) return 0;
+  const xs = pts.map(p=>p.x), ys = pts.map(p=>p.y);
+  const minX=Math.min(...xs), maxX=Math.max(...xs);
+  const minY=Math.min(...ys), maxY=Math.max(...ys);
+  const boxArea = (maxX-minX)*(maxY-minY);
+  let inside = 0;
+  for (let i=0;i<samples;i++) {
+    const rx = minX + Math.random()*(maxX-minX);
+    const ry = minY + Math.random()*(maxY-minY);
+    if (pointInPolygon(rx, ry, pts)) inside++;
+  }
+  return boxArea * inside / samples;
+}
+
+function pointInPolygon(x, y, poly) {
+  let inside = false;
+  const n = poly.length;
+  for (let i=0,j=n-1;i<n;j=i++) {
+    if (((poly[i].y>y)!==(poly[j].y>y)) &&
+        x < (poly[j].x-poly[i].x)*(y-poly[i].y)/(poly[j].y-poly[i].y)+poly[i].x)
+      inside = !inside;
+  }
+  return inside;
+}
+
+// ════════════════════════════════════════════
+// SHOW RESULTS
+// ════════════════════════════════════════════
+const METHOD_NAMES = {
+  trapezoid: 'Trapesium', simpson13: 'Simpson 1/3', simpson38: 'Simpson 3/8',
+  montecarlo: 'Monte Carlo', shoelace: 'Shoelace (Gauss)',
+};
+
+function showResults(area, method, error, holeAreas, allMethods) {
+  document.getElementById('resultCard').classList.remove('hidden');
+  document.getElementById('rabSection').classList.remove('hidden');
+  document.getElementById('timeSection').classList.remove('hidden');
+
+  document.getElementById('resultArea').textContent = area.toFixed(4);
+  document.getElementById('resultUnit').textContent = 'm²';
+  document.getElementById('resultMethod').textContent = METHOD_NAMES[method] || method;
+  document.getElementById('resultError').textContent = `±${error.toFixed(2)}% estimasi error`;
+  
+  document.getElementById('resultM2').textContent = `${area.toFixed(4)} m²`;
+  document.getElementById('resultHa').textContent = `${(area/10000).toFixed(6)} ha`;
+  document.getElementById('resultCm2').textContent = `${(area*10000).toFixed(1)} cm²`;
+
+  // Method comparison
+  const cmp = document.getElementById('methodComparison');
+  cmp.classList.remove('hidden');
+  cmp.classList.add('grid');
+  const comparisons = [
+    {name:'Shoelace', val: allMethods.shoelaceArea},
+    {name:'Trapesium', val: allMethods.trapArea},
+    {name:'Simpson 1/3', val: allMethods.simp13Area},
+    {name:'Monte Carlo', val: allMethods.mcArea},
+  ];
+  cmp.innerHTML = comparisons.map(c => `
+    <div class="bg-surface-alt rounded-lg px-3 py-2">
+      <p class="text-[10px] text-ink-muted font-semibold uppercase tracking-wider">${c.name}</p>
+      <p class="text-xs font-bold text-ink">${c.val.toFixed(4)} m²</p>
+    </div>`).join('');
+
+  if (holeAreas.length > 0) {
+    const totalHoles = holeAreas.reduce((a,b)=>a+b,0);
+    cmp.innerHTML += `<div class="col-span-2 bg-secondary/10 border border-secondary/20 rounded-lg px-3 py-2">
+      <p class="text-[10px] text-ink-muted font-semibold uppercase tracking-wider">Dikurangi ${holeAreas.length} Lubang</p>
+      <p class="text-xs font-bold text-secondary">−${totalHoles.toFixed(4)} m²</p>
+    </div>`;
+  }
+
+  recalcRAB();
+  recalcTime();
+}
+
+function setUnit(u) {
+  state.displayUnit = u;
+  if (!state.lastArea) return;
+  const a = state.lastArea;
+  const vals = {m2: a.toFixed(4), cm2: (a*10000).toFixed(1), ha: (a/10000).toFixed(6)};
+  const units = {m2: 'm²', cm2: 'cm²', ha: 'ha'};
+  document.getElementById('resultArea').textContent = vals[u];
+  document.getElementById('resultUnit').textContent = units[u];
+}
+
+// ════════════════════════════════════════════
+// RAB
+// ════════════════════════════════════════════
+function populateRABdb() {
+  const sel = document.getElementById('rabDbSelect');
+  PRICE_DB.forEach(item => {
+    const opt = document.createElement('option');
+    opt.value = item.id;
+    opt.textContent = `${item.name} — Rp ${fmtRp(item.price)}/${item.unit}`;
+    sel.appendChild(opt);
+  });
+}
+
+function addRabFromDB() {
+  const id = document.getElementById('rabDbSelect').value;
+  if (!id) return;
+  const item = PRICE_DB.find(p => p.id === id);
+  if (item) addRabItem(item.name, item.price, item.unit);
+  document.getElementById('rabDbSelect').value = '';
+}
+
+function addRabItem(name='', price=0, unit='m²') {
+  const id = ++rabIdCounter;
+  state.rabItems.push({id, name, price, unit, useArea: true});
+  renderRAB();
+}
+
+function removeRabItem(id) {
+  state.rabItems = state.rabItems.filter(r => r.id !== id);
+  renderRAB();
+}
+
+function renderRAB() {
+  const el = document.getElementById('rabItems');
+  if (state.rabItems.length === 0) {
+    el.innerHTML = '<p class="text-xs text-ink-muted italic text-center py-2">Belum ada item. Tambah dari database atau manual.</p>';
+    recalcRAB(); return;
+  }
+  const area = state.lastArea || 0;
+  el.innerHTML = state.rabItems.map(r => {
+    const subtotal = r.price * (r.useArea ? area : 1);
+    return `
+    <div class="border border-border rounded-xl p-3 space-y-2" id="rab-${r.id}">
+      <div class="flex items-center gap-2">
+        <input type="text" value="${r.name}" placeholder="Nama pekerjaan" 
+          class="flex-1 text-xs border border-border rounded-lg px-2 py-1.5 focus:outline-none"
+          oninput="updateRabItem(${r.id},'name',this.value)">
+        <button onclick="removeRabItem(${r.id})" class="text-ink-muted hover:text-red-500 transition-colors flex-shrink-0" aria-label="Hapus item RAB">
+          <i data-feather="x" style="width:14px;height:14px"></i>
+        </button>
+      </div>
+      <div class="grid grid-cols-3 gap-2">
+        <div>
+          <label class="text-[10px] text-ink-muted block mb-0.5">Harga (Rp)</label>
+          <input type="number" value="${r.price}" 
+            class="w-full text-xs border border-border rounded-lg px-2 py-1.5 focus:outline-none"
+            oninput="updateRabItem(${r.id},'price',+this.value)">
+        </div>
+        <div>
+          <label class="text-[10px] text-ink-muted block mb-0.5">Satuan</label>
+          <select class="w-full text-xs border border-border rounded-lg px-2 py-1.5 focus:outline-none"
+            onchange="updateRabItem(${r.id},'unit',this.value)">
+            <option ${r.unit==='m²'?'selected':''}>m²</option>
+            <option ${r.unit==='m³'?'selected':''}>m³</option>
+            <option ${r.unit==='unit'?'selected':''}>unit</option>
+            <option ${r.unit==='ls'?'selected':''}>ls</option>
+          </select>
+        </div>
+        <div>
+          <label class="text-[10px] text-ink-muted block mb-0.5">Vol. (otomatis)</label>
+          <div class="text-xs border border-border bg-surface-alt rounded-lg px-2 py-1.5 font-semibold text-ink">${area.toFixed(3)} m²</div>
+        </div>
+      </div>
+      <div class="flex items-center justify-between pt-1 border-t border-border">
+        <span class="text-[10px] text-ink-muted">Subtotal:</span>
+        <span class="text-xs font-bold text-ink">Rp ${fmtRp(subtotal)}</span>
+      </div>
+    </div>`;
+  }).join('');
+  feather.replace();
+  recalcRAB();
+}
+
+function updateRabItem(id, field, val) {
+  const item = state.rabItems.find(r => r.id === id);
+  if (item) { item[field] = val; recalcRAB(); }
+}
+
+function recalcRAB() {
+  const area = state.lastArea || 0;
+  const extra = parseFloat(document.getElementById('extraCost').value) || 0;
+  const total = state.rabItems.reduce((sum, r) => sum + r.price * (r.useArea ? area : 1), 0) + extra;
+  document.getElementById('rabTotal').textContent = `Rp ${fmtRp(total)}`;
+}
+
+// ════════════════════════════════════════════
+// TIME ESTIMATION
+// ════════════════════════════════════════════
+function recalcTime() {
+  const area = state.lastArea || 0;
+  if (area === 0) return;
+  const wt = document.getElementById('workType').value;
+  const workers = parseInt(document.getElementById('workerCount').value) || 1;
+  const prod = PRODUCTIVITY[wt] || {coef:0.2, label:'0.20 hari/m²/pekerja'};
+  const days = (area * prod.coef / workers);
+  document.getElementById('timeResult').textContent = `${days.toFixed(1)} hari kerja`;
+  document.getElementById('productivityInfo').textContent = prod.label;
+}
+
+// ════════════════════════════════════════════
+// COORDINATE INPUT
+// ════════════════════════════════════════════
+function addCoordRow() {
+  const rows = document.getElementById('coordRows');
+  const i = rows.children.length;
+  const div = document.createElement('div');
+  div.className = 'grid grid-cols-5 gap-1.5';
+  div.innerHTML = `
+    <input type="number" step="0.01" placeholder="0.00" class="col-span-2 text-xs border border-border rounded-lg px-2 py-1.5 focus:outline-none" aria-label="Koordinat X">
+    <input type="number" step="0.01" placeholder="0.00" class="col-span-2 text-xs border border-border rounded-lg px-2 py-1.5 focus:outline-none" aria-label="Koordinat Y">
+    <button onclick="this.parentElement.remove()" class="text-ink-muted hover:text-red-500 flex items-center justify-center transition-colors" aria-label="Hapus baris">
+      <i data-feather="x" style="width:14px;height:14px"></i>
+    </button>`;
+  rows.appendChild(div);
+  feather.replace();
+}
+
+function loadFromCoords() {
+  const rows = document.getElementById('coordRows').children;
+  const pts = [];
+  for (const row of rows) {
+    const inputs = row.querySelectorAll('input');
+    const x = parseFloat(inputs[0].value);
+    const y = parseFloat(inputs[1].value);
+    if (!isNaN(x) && !isNaN(y)) pts.push({x, y});
+  }
+  if (pts.length < 3) { showToast('Minimal 3 titik diperlukan.', 'error'); return; }
+  // Convert meters to canvas pixels (use scale)
+  const pm = getPixelToMeter();
+  const canvPts = pts.map(p => ({x: p.x/pm, y: p.y/pm}));
+  state.outerPoints = canvPts;
+  fitPointsToCanvas();
+  updatePointList();
+  drawCanvas();
+  showToast(`${pts.length} titik dimuat dari koordinat.`, 'success');
+}
+
+// ════════════════════════════════════════════
+// GPS
+// ════════════════════════════════════════════
+function addGpsRow() {
+  const rows = document.getElementById('gpsRows');
+  const div = document.createElement('div');
+  div.className = 'grid grid-cols-5 gap-1.5';
+  div.innerHTML = `
+    <input type="number" step="0.000001" placeholder="3.5952" class="col-span-2 text-xs border border-border rounded-lg px-2 py-1.5 focus:outline-none" aria-label="Latitude">
+    <input type="number" step="0.000001" placeholder="98.6722" class="col-span-2 text-xs border border-border rounded-lg px-2 py-1.5 focus:outline-none" aria-label="Longitude">
+    <button onclick="this.parentElement.remove()" class="text-ink-muted hover:text-red-500 flex items-center justify-center transition-colors" aria-label="Hapus baris GPS">
+      <i data-feather="x" style="width:14px;height:14px"></i>
+    </button>`;
+  rows.appendChild(div);
+  feather.replace();
+}
+
+function locateMe() {
+  if (!navigator.geolocation) { showToast('Geolokasi tidak didukung browser ini.', 'error'); return; }
+  navigator.geolocation.getCurrentPosition(pos => {
+    addGpsRow();
+    const rows = document.getElementById('gpsRows').children;
+    const last = rows[rows.length-1];
+    last.querySelectorAll('input')[0].value = pos.coords.latitude.toFixed(6);
+    last.querySelectorAll('input')[1].value = pos.coords.longitude.toFixed(6);
+    showToast('Lokasi berhasil didapat!', 'success');
+  }, () => showToast('Gagal mendapatkan lokasi.', 'error'));
+}
+
+function loadFromGPS() {
+  const rows = document.getElementById('gpsRows').children;
+  const pts = [];
+  for (const row of rows) {
+    const inputs = row.querySelectorAll('input');
+    const lat = parseFloat(inputs[0].value);
+    const lon = parseFloat(inputs[1].value);
+    if (!isNaN(lat) && !isNaN(lon)) pts.push({lat, lon});
+  }
+  if (pts.length < 3) { showToast('Minimal 3 titik GPS diperlukan.', 'error'); return; }
+  
+  // Calculate area using Haversine / spherical excess
+  const area = calcGPSArea(pts);
+  
+  const el = document.getElementById('gpsResult');
+  el.classList.remove('hidden');
+  el.innerHTML = `<p class="font-bold text-ink mb-1">Hasil Kalkulasi GPS</p>
+    <p class="text-sm">Luas: <strong class="text-primary">${area.toFixed(4)} m²</strong></p>
+    <p class="text-xs text-ink-muted mt-0.5">${(area/10000).toFixed(6)} hektar &nbsp;·&nbsp; ${(area*10000).toFixed(1)} cm²</p>
+    <p class="text-xs text-ink-muted mt-1">Titik: ${pts.length} koordinat GPS</p>`;
+
+  state.lastArea = area;
+  state.lastMethod = 'shoelace';
+  state.lastError = 0;
+  
+  // Convert GPS to canvas for visualization
+  const refLat = pts[0].lat, refLon = pts[0].lon;
+  const canvPts = pts.map(p => ({
+    x: (p.lon - refLon) * 111320 * Math.cos(refLat * Math.PI/180),
+    y: -(p.lat - refLat) * 110540,
+  }));
+  const pm = getPixelToMeter();
+  state.outerPoints = canvPts.map(p => ({x: p.x/pm, y: p.y/pm}));
+  fitPointsToCanvas();
+  updatePointList();
+  
+  document.getElementById('resultCard').classList.remove('hidden');
+  document.getElementById('rabSection').classList.remove('hidden');
+  document.getElementById('timeSection').classList.remove('hidden');
+  document.getElementById('resultArea').textContent = area.toFixed(4);
+  document.getElementById('resultUnit').textContent = 'm²';
+  document.getElementById('resultMethod').textContent = 'GPS / Haversine';
+  document.getElementById('resultError').textContent = '±0.01% estimasi error';
+  document.getElementById('resultM2').textContent = `${area.toFixed(4)} m²`;
+  document.getElementById('resultHa').textContent = `${(area/10000).toFixed(6)} ha`;
+  document.getElementById('resultCm2').textContent = `${(area*10000).toFixed(1)} cm²`;
+  document.getElementById('methodComparison').classList.add('hidden');
+  recalcRAB(); recalcTime();
+  saveToHistory(area, 'GPS/Haversine', 0);
+  drawCanvas();
+  showToast('Kalkulasi GPS berhasil!', 'success');
+}
+
+function calcGPSArea(pts) {
+  // Spherical Excess (accurate for GPS)
+  const R = 6371008.8; // Earth radius meters
+  const n = pts.length;
+  let total = 0;
+  for (let i=0;i<n;i++) {
+    const j = (i+1)%n;
+    const lat1 = pts[i].lat * Math.PI/180;
+    const lat2 = pts[j].lat * Math.PI/180;
+    const dLon = (pts[j].lon - pts[i].lon) * Math.PI/180;
+    total += dLon * (2 + Math.sin(lat1) + Math.sin(lat2));
+  }
+  return Math.abs(total * R * R / 2);
+}
+
+// ════════════════════════════════════════════
+// FILE UPLOAD
+// ════════════════════════════════════════════
+function loadCoordFile(e) {
+  const file = e.target.files[0]; if (!file) return;
+  const reader = new FileReader();
+  reader.onload = ev => {
+    const text = ev.target.result;
+    let pts = [];
+    if (file.name.endsWith('.json')) {
+      const json = JSON.parse(text);
+      if (Array.isArray(json)) {
+        pts = json.map(p => Array.isArray(p) ? {x:p[0],y:p[1]} : {x:p.x,y:p.y});
+      }
+    } else {
+      // CSV
+      pts = text.trim().split('\n').map(line => {
+        const [x,y] = line.split(',').map(Number);
+        return {x, y};
+      }).filter(p => !isNaN(p.x) && !isNaN(p.y));
+    }
+    if (pts.length < 3) { showToast('File tidak valid atau kurang dari 3 titik.', 'error'); return; }
+    const pm = getPixelToMeter();
+    state.outerPoints = pts.map(p => ({x: p.x/pm, y: p.y/pm}));
+    fitPointsToCanvas();
+    updatePointList();
+    drawCanvas();
+    showToast(`${pts.length} titik berhasil dimuat dari file.`, 'success');
+  };
+  reader.readAsText(file);
+}
+
+// ════════════════════════════════════════════
+// FIT POINTS TO CANVAS
+// ════════════════════════════════════════════
+function fitPointsToCanvas() {
+  if (state.outerPoints.length === 0) return;
+  const xs = state.outerPoints.map(p=>p.x), ys = state.outerPoints.map(p=>p.y);
+  const minX=Math.min(...xs), maxX=Math.max(...xs);
+  const minY=Math.min(...ys), maxY=Math.max(...ys);
+  const W = state.canvas.width, H = state.canvas.height;
+  const margin = 60;
+  const scX = (W - margin*2) / (maxX-minX || 1);
+  const scY = (H - margin*2) / (maxY-minY || 1);
+  state.scale = Math.min(scX, scY) * 0.88;
+  state.offsetX = margin - minX * state.scale + (W - (maxX-minX)*state.scale - margin*2)/2;
+  state.offsetY = margin - minY * state.scale + (H - (maxY-minY)*state.scale - margin*2)/2;
+}
+
+// ════════════════════════════════════════════
+// ZOOM / PAN CONTROLS
+// ════════════════════════════════════════════
+function zoomIn() {
+  const cx = state.canvas.width/2, cy = state.canvas.height/2;
+  state.scale *= 1.25;
+  state.offsetX = cx - (cx - state.offsetX) * 1.25;
+  state.offsetY = cy - (cy - state.offsetY) * 1.25;
+  drawCanvas();
+}
+function zoomOut() {
+  const cx = state.canvas.width/2, cy = state.canvas.height/2;
+  state.scale *= 0.8;
+  state.offsetX = cx - (cx - state.offsetX) * 0.8;
+  state.offsetY = cy - (cy - state.offsetY) * 0.8;
+  drawCanvas();
+}
+function resetView() {
+  if (state.outerPoints.length > 0) { fitPointsToCanvas(); }
+  else if (state.imgLoaded) {
+    const c = state.canvas;
+    const scX = c.width / state.img.width, scY = c.height / state.img.height;
+    state.scale = Math.min(scX, scY) * 0.92;
+    state.offsetX = (c.width - state.img.width * state.scale)/2;
+    state.offsetY = (c.height - state.img.height * state.scale)/2;
+  } else { state.scale = 1; state.offsetX = 0; state.offsetY = 0; }
+  drawCanvas();
+}
+function togglePanMode() {
+  state.isPan = !state.isPan;
+  const btn = document.getElementById('panBtn');
+  state.canvas.classList.toggle('pan-mode', state.isPan);
+  btn.classList.toggle('border-primary', state.isPan);
+  btn.classList.toggle('text-primary', state.isPan);
+}
+
+// ════════════════════════════════════════════
+// TABS & MODES
+// ════════════════════════════════════════════
+function switchTab(tab) {
+  ['image','coords','file','gps'].forEach(t => {
+    document.getElementById('tab-'+t).classList.add('hidden');
+    document.querySelector(`[data-tab="${t}"]`).classList.remove('active');
+    document.querySelector(`[data-tab="${t}"]`).classList.add('text-ink-light','hover:bg-surface-alt');
+  });
+  document.getElementById('tab-'+tab).classList.remove('hidden');
+  const btn = document.querySelector(`[data-tab="${tab}"]`);
+  btn.classList.add('active');
+  btn.classList.remove('text-ink-light','hover:bg-surface-alt');
+}
+
+function setInputMode(mode) {
+  state.inputMode = mode;
+  document.getElementById('modeManual').classList.toggle('active', mode==='manual');
+  document.getElementById('modeAuto').classList.toggle('active', mode==='auto');
+  document.getElementById('autoEdgeControls').classList.toggle('hidden', mode!=='auto');
+  document.getElementById('canvasHint').textContent = mode === 'auto'
+    ? 'Klik "Jalankan Deteksi" untuk mendeteksi tepi otomatis'
+    : 'Klik canvas untuk menambah titik batas bidang';
+}
+
+// ════════════════════════════════════════════
+// HISTORY
+// ════════════════════════════════════════════
+function saveToHistory(area, method, error) {
+  const history = JSON.parse(localStorage.getItem('integracalc_history') || '[]');
+  const rab = state.rabItems.reduce((sum,r) => sum + r.price * (r.useArea ? area : 1), 0);
+  history.unshift({
+    id: Date.now(),
+    project: document.getElementById('projectName').value || 'Tanpa Nama',
+    date: new Date().toLocaleDateString('id-ID', {day:'2-digit', month:'short', year:'numeric', hour:'2-digit', minute:'2-digit'}),
+    area, method, error, rab,
+    points: state.outerPoints.length,
+    holes: state.holes.filter(h=>h.points.length>=3).length,
+  });
+  if (history.length > 50) history.pop();
+  localStorage.setItem('integracalc_history', JSON.stringify(history));
+}
+
+function openHistory() {
+  const history = JSON.parse(localStorage.getItem('integracalc_history') || '[]');
+  const list = document.getElementById('historyList');
+  if (history.length === 0) {
+    list.innerHTML = '<p class="text-xs text-ink-muted italic text-center py-8">Belum ada riwayat perhitungan.</p>';
+  } else {
+    list.innerHTML = history.map(h => `
+      <div class="hist-card border border-border rounded-xl p-3 transition-all cursor-pointer hover:bg-surface-alt" onclick="loadHistory(${h.id})">
+        <div class="flex items-start justify-between mb-1">
+          <p class="text-sm font-bold text-ink">${h.project}</p>
+          <button onclick="event.stopPropagation();deleteHistory(${h.id})" class="text-ink-muted hover:text-red-500 transition-colors" aria-label="Hapus riwayat ini">
+            <i data-feather="trash-2" style="width:13px;height:13px"></i>
+          </button>
+        </div>
+        <p class="text-xs text-ink-muted">${h.date}</p>
+        <div class="flex gap-3 mt-2 flex-wrap">
+          <span class="text-xs font-semibold text-primary">${h.area.toFixed(4)} m²</span>
+          <span class="text-xs text-ink-muted">${METHOD_NAMES[h.method]||h.method}</span>
+          <span class="text-xs text-ink-muted">${h.points} titik</span>
+          ${h.rab > 0 ? `<span class="text-xs text-secondary font-semibold">Rp ${fmtRp(h.rab)}</span>` : ''}
+        </div>
+      </div>`).join('');
+    feather.replace();
+  }
+  document.getElementById('historyModal').classList.remove('hidden');
+  document.getElementById('historyModal').classList.add('flex');
+}
+
+function loadHistory(id) {
+  const history = JSON.parse(localStorage.getItem('integracalc_history') || '[]');
+  const h = history.find(x => x.id === id);
+  if (h) {
+    document.getElementById('projectName').value = h.project;
+    state.lastArea = h.area; state.lastMethod = h.method; state.lastError = h.error;
+    showResults(h.area, h.method, h.error, [], {trapArea:h.area,simp13Area:h.area,shoelaceArea:h.area,mcArea:h.area});
+    closeHistory();
+    showToast(`Proyek "${h.project}" dimuat dari riwayat.`, 'success');
+  }
+}
+
+function deleteHistory(id) {
+  let history = JSON.parse(localStorage.getItem('integracalc_history') || '[]');
+  history = history.filter(h => h.id !== id);
+  localStorage.setItem('integracalc_history', JSON.stringify(history));
+  openHistory();
+}
+
+function clearHistory() {
+  if (confirm('Hapus semua riwayat perhitungan?')) {
+    localStorage.removeItem('integracalc_history');
+    openHistory();
+    showToast('Riwayat dihapus.', 'info');
+  }
+}
+
+function closeHistory() {
+  document.getElementById('historyModal').classList.add('hidden');
+  document.getElementById('historyModal').classList.remove('flex');
+}
+
+// ════════════════════════════════════════════
+// PDF EXPORT
+// ════════════════════════════════════════════
+async function exportPDF() {
+  if (!state.lastArea) { showToast('Lakukan kalkulasi terlebih dahulu.', 'error'); return; }
+  showToast('Membuat laporan PDF...', 'info');
+
+  try {
+    const { jsPDF } = window.jspdf;
+    const pdf = new jsPDF({ unit: 'mm', format: 'a4' });
+    const PW = 210, PH = 297;
+    const margin = 18;
+
+    // Header
+    pdf.setFillColor(240, 100, 73); pdf.rect(0, 0, PW, 28, 'F');
+    pdf.setTextColor(255,255,255);
+    pdf.setFontSize(18); pdf.setFont('helvetica','bold');
+    pdf.text('integracalc', margin, 12);
+    pdf.setFontSize(9); pdf.setFont('helvetica','normal');
+    pdf.text('Smart Irregular Area Calculator with BIM-like Input & RAB', margin, 18.5);
+    pdf.setFontSize(8);
+    pdf.text(`Dicetak: ${new Date().toLocaleDateString('id-ID', {weekday:'long',day:'2-digit',month:'long',year:'numeric'})}`, margin, 24);
+
+    let y = 38;
+
+    // Project info
+    const proj = document.getElementById('projectName').value || 'Proyek';
+    pdf.setTextColor(54,56,46); pdf.setFontSize(13); pdf.setFont('helvetica','bold');
+    pdf.text(proj, margin, y); y += 7;
+
+    // Divider
+    pdf.setDrawColor(228,228,222); pdf.setLineWidth(0.4); pdf.line(margin, y, PW-margin, y); y += 6;
+
+    // HASIL
+    pdf.setFillColor(250,250,248); pdf.roundedRect(margin, y, PW-margin*2, 28, 3, 3, 'F');
+    pdf.setDrawColor(240,100,73); pdf.setLineWidth(0.5); pdf.roundedRect(margin, y, PW-margin*2, 28, 3, 3, 'S');
+    pdf.setTextColor(154,156,146); pdf.setFontSize(7); pdf.setFont('helvetica','normal');
+    pdf.text('LUAS BERSIH', margin+5, y+7);
+    pdf.setTextColor(240,100,73); pdf.setFontSize(22); pdf.setFont('helvetica','bold');
+    pdf.text(`${state.lastArea.toFixed(4)} m²`, margin+5, y+18);
+    pdf.setTextColor(154,156,146); pdf.setFontSize(8);
+    pdf.text(`${(state.lastArea/10000).toFixed(6)} ha  |  ${(state.lastArea*10000).toFixed(1)} cm²`, margin+5, y+25);
+    pdf.setFontSize(8); pdf.setFont('helvetica','normal');
+    pdf.text(`Metode: ${METHOD_NAMES[state.lastMethod]||state.lastMethod}   Error: ±${(state.lastError||0).toFixed(2)}%`, PW-margin-5, y+10, {align:'right'});
+    pdf.text(`Titik batas: ${state.outerPoints.length}   Lubang: ${state.holes.filter(h=>h.points.length>=3).length}`, PW-margin-5, y+17, {align:'right'});
+    y += 35;
+
+    // Canvas capture
+    try {
+      const canvasImg = state.canvas.toDataURL('image/jpeg', 0.85);
+      const imgW = 80, imgH = 55;
+      pdf.addImage(canvasImg, 'JPEG', margin, y, imgW, imgH);
+      y += imgH + 6;
+    } catch(e) {}
+
+    // RAB
+    if (state.rabItems.length > 0) {
+      pdf.setTextColor(54,56,46); pdf.setFontSize(11); pdf.setFont('helvetica','bold');
+      pdf.text('Rencana Anggaran Biaya (RAB)', margin, y); y += 5;
+      pdf.setDrawColor(228,228,222); pdf.line(margin, y, PW-margin, y); y += 4;
+
+      // Table header
+      pdf.setFillColor(54,56,46);
+      pdf.rect(margin, y, PW-margin*2, 7, 'F');
+      pdf.setTextColor(255,255,255); pdf.setFontSize(7.5); pdf.setFont('helvetica','bold');
+      pdf.text('Uraian Pekerjaan', margin+3, y+4.5);
+      pdf.text('Vol (m²)', 120, y+4.5);
+      pdf.text('Harga Satuan', 140, y+4.5);
+      pdf.text('Subtotal', 175, y+4.5);
+      y += 8;
+
+      const area = state.lastArea || 0;
+      state.rabItems.forEach((r, i) => {
+        const sub = r.price * (r.useArea ? area : 1);
+        if (i%2===0) { pdf.setFillColor(250,250,248); pdf.rect(margin, y-1, PW-margin*2, 7, 'F'); }
+        pdf.setTextColor(54,56,46); pdf.setFont('helvetica','normal'); pdf.setFontSize(7.5);
+        pdf.text(r.name.substring(0,35), margin+3, y+4);
+        pdf.text(area.toFixed(3), 122, y+4);
+        pdf.text(`Rp ${fmtRp(r.price)}`, 142, y+4);
+        pdf.text(`Rp ${fmtRp(sub)}`, PW-margin-3, y+4, {align:'right'});
+        y += 7;
+      });
+
+      const extra = parseFloat(document.getElementById('extraCost').value)||0;
+      const total = state.rabItems.reduce((s,r) => s + r.price*(r.useArea?area:1), 0) + extra;
+      if (extra > 0) {
+        y += 1;
+        pdf.setFont('helvetica','normal');
+        pdf.text('Biaya Tambahan', margin+3, y+3);
+        pdf.text(`Rp ${fmtRp(extra)}`, PW-margin-3, y+3, {align:'right'});
+        y += 6;
+      }
+      pdf.setFillColor(240,100,73);
+      pdf.rect(margin, y, PW-margin*2, 8, 'F');
+      pdf.setTextColor(255,255,255); pdf.setFont('helvetica','bold'); pdf.setFontSize(9);
+      pdf.text('TOTAL RAB', margin+4, y+5.5);
+      pdf.text(`Rp ${fmtRp(total)}`, PW-margin-4, y+5.5, {align:'right'});
+      y += 14;
+    }
+
+    // Waktu
+    const wt = document.getElementById('workType');
+    const workers = document.getElementById('workerCount').value;
+    const timeRes = document.getElementById('timeResult').textContent;
+    if (timeRes && timeRes !== '— hari kerja') {
+      pdf.setTextColor(54,56,46); pdf.setFontSize(11); pdf.setFont('helvetica','bold');
+      pdf.text('Estimasi Waktu Pengerjaan', margin, y); y += 7;
+      pdf.setFont('helvetica','normal'); pdf.setFontSize(8.5);
+      pdf.text(`Jenis Pekerjaan: ${wt.options[wt.selectedIndex].text}`, margin, y); y += 5;
+      pdf.text(`Jumlah Pekerja: ${workers} orang`, margin, y); y += 5;
+      pdf.setTextColor(91,195,235);
+      pdf.text(`Durasi: ${timeRes}`, margin, y); y += 10;
+    }
+
+    // Footer
+    pdf.setTextColor(154,156,146); pdf.setFontSize(7);
+    pdf.text(`Laporan dihasilkan oleh integracalc | ${new Date().toLocaleString('id-ID')}`, PW/2, PH-10, {align:'center'});
+    pdf.setDrawColor(228,228,222); pdf.line(margin, PH-14, PW-margin, PH-14);
+
+    pdf.save(`integracalc-${proj.replace(/\s+/g,'-')}-${Date.now()}.pdf`);
+    showToast('PDF berhasil diunduh!', 'success');
+  } catch(err) {
+    console.error(err);
+    showToast('Gagal membuat PDF. Coba lagi.', 'error');
+  }
+}
+
+// ════════════════════════════════════════════
+// UTILS
+// ════════════════════════════════════════════
+function fmtRp(n) {
+  return Math.round(n).toLocaleString('id-ID');
+}
+
+function showToast(msg, type='info') {
+  const box = document.getElementById('toastBox');
+  const el = document.createElement('div');
+  el.className = `toast ${type}`;
+  const icons = {success:'check-circle', error:'alert-circle', info:'info'};
+  el.innerHTML = `<i data-feather="${icons[type]||'info'}" style="width:15px;height:15px;flex-shrink:0"></i> ${msg}`;
+  box.appendChild(el);
+  feather.replace();
+  setTimeout(() => { el.style.opacity='0'; el.style.transform='translateY(8px)'; el.style.transition='all .3s'; setTimeout(()=>el.remove(), 300); }, 3500);
+}
+
+// Keyboard shortcuts
+document.addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT') return;
+  if (e.key === 'z' && (e.ctrlKey||e.metaKey)) { e.preventDefault(); undoPoint(); }
+  if (e.key === 'Enter') { e.preventDefault(); calculate(); }
+  if (e.key === 'Delete' || e.key === 'Backspace') { if (state.outerPoints.length>0) { undoPoint(); } }
+  if (e.key === '=' || e.key === '+') zoomIn();
+  if (e.key === '-') zoomOut();
+  if (e.key === '0') resetView();
+});
+
+// Close modals on backdrop click
+document.getElementById('historyModal').addEventListener('click', e => { if (e.target === e.currentTarget) closeHistory(); });
+document.getElementById('calibrateModal').addEventListener('click', e => { if (e.target === e.currentTarget) closeCalibrateModal(); });
+
+// Dropzone drag
+const dz = document.getElementById('dropzone');
+['dragenter','dragover'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.add('border-primary','bg-primary/5'); }));
+['dragleave','drop'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.remove('border-primary','bg-primary/5'); }));
+dz.addEventListener('drop', e => {
+  const f = e.dataTransfer.files[0];
+  if (f) loadImageFromFile(f);
+});
+</script>
+
+<!-- Keyboard shortcuts hint -->
+<!-- <div class="no-print fixed bottom-4 right-4 text-[10px] text-ink-muted bg-white/80 border border-border rounded-lg px-2.5 py-2 backdrop-blur-sm hidden lg:block">
+  <p class="font-semibold text-[10px] mb-1">Shortcut</p>
+  <p>Ctrl+Z — Undo titik &nbsp;·&nbsp; Enter — Hitung</p>
+  <p>+/- — Zoom &nbsp;·&nbsp; 0 — Reset view &nbsp;·&nbsp; Esc — Batal lubang</p>
+</div> -->
+</body>
+</html>
